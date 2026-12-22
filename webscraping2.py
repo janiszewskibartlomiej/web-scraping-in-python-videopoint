@@ -1,73 +1,69 @@
 import os
 import re
-
 import requests
 from bs4 import BeautifulSoup
 
-table = []
+def get_price(page, currency):
+    try:
+        buy = page.find("span", id=f"buy_{currency}").text.strip()
+        sell = page.find("span", id=f"sell_{currency}").text.strip()
+        return buy, sell
+    except AttributeError:
+        return None, None
 
-
-def get_content_from_file():
-    with open("pages/Aktualnekursywalut-kursNBP-Kantor.pl.html", mode="r", encoding="UTF-8") as file:
-        content = file.read()
-        return BeautifulSoup(content, "html.parser")
-
-
-def get_price(currency):
-    page = get_content_from_file()
-    buy = page.find("span", id=f"buy_{currency}").text.strip()
-    sell = page.find("span", id=f"sell_{currency}").text.strip()
-    return buy, sell
-
-
-def extract_and_print_currencies():
+def extract_currencies():
+    table = []
     currencies = ["USD", "JPY", "EUR"]
-    get_html()
+    _, page = get_html()
 
-    for currency in currencies:
-        buy, sell = get_price(currency)
-        avg = round((float(buy.replace(",", ".")) + float(sell.replace(",", "."))) / 2, 4)
-        # print(f"Currency:  {currency},  buy:  {buy} PLN,  sell:  {sell} PLN,  AVG:  {round(avg, 2)} PLN")
-        table.append([currency, buy, sell, avg])
+    if page:
+        for currency in currencies:
+            buy, sell = get_price(page, currency)
+            if buy and sell:
+                try:
+                    buy_float = float(buy.replace(",", "."))
+                    sell_float = float(sell.replace(",", "."))
+                    avg = round((buy_float + sell_float) / 2, 4)
+                    table.append([currency, buy, sell, avg])
+                except ValueError:
+                    print(f"Error parsing values for {currency}")
+            else:
+                print(f"Could not find data for {currency}")
+    
     return table
-
 
 def repair_title(title: str):
     return re.sub(r"[| !?><]", "", title)
 
-
 def get_html():
-    # response = requests.get("https://internetowykantor.pl/kursy-walut")
-    response = requests.get("https://www.kantor.pl/kursy-walut")
-    response.encoding = "UTF-8"
-    if response.status_code == 200:
-        html_content = response.text
-        # print(html_content)
-
-        page = BeautifulSoup(html_content, "html.parser")
-
-        if page.title:
-            title = page.title.string.strip()
-            print("Title: ", title)
+    url = "https://www.kantor.pl/kursy-walut"
+    try:
+        response = requests.get(url)
+        response.encoding = "UTF-8"
+        if response.status_code == 200:
+            html_content = response.text
+            page = BeautifulSoup(html_content, "html.parser")
+            
+            title = page.title.string.strip() if page.title else "No title"
+            
+            filename = get_html_file_path(title)
+            save_html_to_file(html_content, filename)
+            
+            return filename, page
         else:
-            title = "No title"
-            print(title)
-
-        filename = get_html_file_path(title=title)
-
-        directory = "pages"
-
-        if not os.path.exists(directory):
-            os.makedirs(directory)
-
-        with open(file=filename, mode="w", encoding="UTF-8") as file:
-            file.write(html_content)
-            print(f"File saved: {filename}")
-        return filename
-    else:
-        print("CONNECTION PROBLEM")
-        return None
-
+            print(f"Connection problem. Status code: {response.status_code}")
+            return None, None
+    except requests.RequestException as e:
+        print(f"Error fetching URL: {e}")
+        return None, None
 
 def get_html_file_path(title):
-    return f"pages/{repair_title(title=title)}.html"
+    return f"pages/{repair_title(title)}.html"
+
+def save_html_to_file(content, filename):
+    directory = os.path.dirname(filename)
+    if not os.path.exists(directory):
+        os.makedirs(directory)
+    
+    with open(filename, mode="w", encoding="UTF-8") as file:
+        file.write(content)
